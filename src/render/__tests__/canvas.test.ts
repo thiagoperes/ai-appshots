@@ -117,3 +117,27 @@ test('rejects invalid layout controls before rendering', async () => {
     canvas: { ...DEFAULT_THEME, deviceWidthRatio: 2 },
   }), /deviceWidthRatio/);
 });
+
+test('the device shadow fades past the device instead of stopping at its bounding box', async () => {
+  const options = { ...base, theme: 'light' as const, caption: { title: 'Stay in control' }, device: await device };
+  const raw = async (allowShadow: boolean) =>
+    sharp(await renderCanvas({ ...options, allowShadow })).removeAlpha().raw().toBuffer();
+  const plain = await raw(false), shadowed = await raw(true);
+  const at = (x: number, y: number) => (y * 320 + x) * 3;
+  const isDevice = (x: number, y: number) => {
+    const p = at(x, y);
+    return plain[p] === 17 && plain[p + 1] === 24 && plain[p + 2] === 39;
+  };
+
+  let top = 0;
+  while (!isDevice(160, top)) top += 1;
+  let bottom = top;
+  while (bottom + 1 < 568 && isDevice(160, bottom + 1)) bottom += 1;
+  const middle = Math.round((top + bottom) / 2);
+  let left = 160;
+  while (isDevice(left - 1, middle)) left -= 1;
+
+  const darkening = (x: number) => plain[at(x, middle)]! - shadowed[at(x, middle)]!;
+  assert.ok(darkening(left - 2) > 0, 'The shadow must reach the canvas beside the device');
+  assert.ok(darkening(left - 2) >= darkening(left - 8), 'The shadow must fade with distance');
+});

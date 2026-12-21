@@ -127,12 +127,27 @@ function backdropSvg(
  * product image. Blurring the alpha channel gives the same result a CSS
  * `drop-shadow` would, which the browser renderer used to provide.
  */
-async function shadowFor(device: Buffer, size: Size, blur: number) {
-  const mask = await sharp(device)
-    .ensureAlpha()
-    .extractChannel('alpha')
+async function shadowFor(
+  device: Buffer,
+  canvas: Size,
+  position: { left: number; top: number },
+  blur: number,
+) {
+  // Blur on a canvas-sized layer. Blurring inside the device's own bounding
+  // box cuts the falloff off at the box edges, which shows as a hard-edged
+  // rectangle around the device on light canvases.
+  const layer = await sharp({
+    create: {
+      width: canvas.width,
+      height: canvas.height,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .composite([{ input: device, left: position.left, top: position.top }])
     .png()
     .toBuffer();
+  const mask = await sharp(layer).extractChannel('alpha').png().toBuffer();
   const alpha = await sharp(mask)
     .blur(Math.max(blur / 2, 0.3))
     .linear(0.55, 0)
@@ -140,8 +155,8 @@ async function shadowFor(device: Buffer, size: Size, blur: number) {
 
   return sharp({
     create: {
-      width: size.width,
-      height: size.height,
+      width: canvas.width,
+      height: canvas.height,
       channels: 3,
       background: '#000000',
     },
@@ -285,11 +300,15 @@ export async function renderCanvas(options: CanvasOptions): Promise<Buffer> {
     overlays.push({
       input: await shadowFor(
         device,
-        { width, height: visible },
+        { width: output.width, height: output.height },
+        {
+          left,
+          top: Math.min(top + Math.round(output.height * 0.012), output.height - visible),
+        },
         Math.round(output.height * 0.028),
       ),
-      left,
-      top: Math.min(top + Math.round(output.height * 0.012), output.height - visible),
+      left: 0,
+      top: 0,
     });
   }
 
